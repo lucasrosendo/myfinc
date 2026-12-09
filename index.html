@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MyFinc</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+  main { max-width:860px; margin:auto; padding:20px; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  h1 { margin:0; font-size:22px; } h2 { font-size:16px; margin:28px 0 10px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; margin-top:16px; }
+  .card { background:var(--card); border-radius:12px; padding:14px; box-shadow:0 1px 2px #0001; }
+  .card small { display:block; color:var(--mut); }
+  .card b { font-size:22px; display:block; margin-top:4px; }
+  .pos { color:var(--ok); } .neg { color:var(--bad); }
+  .bar { height:10px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin-top:14px; }
+  .bar div { height:100%; background:var(--acc); transition:width .3s; }
+  input, button { font:inherit; padding:8px 10px; border:1px solid #d1d5db; border-radius:8px; background:#fff; }
+  button { background:var(--acc); color:#fff; border:0; cursor:pointer; }
+  button.link { background:none; color:var(--mut); padding:4px 8px; }
+  #salario { width:100%; font-size:20px; font-weight:700; margin-top:4px; padding:4px 6px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; background:var(--card); padding:12px; border-radius:12px; }
+  form input[name=desc] { flex:2 1 160px; } form input[name=cat] { flex:1 1 120px; } form input[name=valor] { width:120px; }
+  label.chk { display:flex; align-items:center; gap:4px; color:var(--mut); }
+  .cats div { display:grid; grid-template-columns:120px 1fr 110px; gap:10px; align-items:center; margin:6px 0; }
+  .cats .bar { margin:0; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden; }
+  td { padding:8px 10px; border-top:1px solid #f0f1f3; }
+  td.v { text-align:right; white-space:nowrap; }
+  .tag { font-size:11px; background:#e0e7ff; color:#3730a3; border-radius:99px; padding:1px 7px; margin-left:6px; }
+  footer { margin-top:24px; display:flex; gap:8px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>MyFinc</h1>
+    <input type="month" id="mes" aria-label="Mês">
+  </header>
+
+  <section class="cards">
+    <div class="card"><small>Salário (mensal)</small><input id="salario" type="number" min="0" step="0.01" aria-label="Salário mensal"></div>
+    <div class="card"><small>Gasto no mês</small><b id="gasto"></b><small id="gastoInfo"></small></div>
+    <div class="card"><small>Sobra agora</small><b id="sobra"></b><small id="porDia"></small></div>
+    <div class="card"><small>Previsão fim do mês</small><b id="previsao"></b><small id="prevInfo"></small></div>
+  </section>
+  <div class="bar" title="Quanto do salário já foi gasto"><div id="barra"></div></div>
+
+  <h2>Novo gasto</h2>
+  <form id="form">
+    <input name="data" type="date" required aria-label="Data">
+    <input name="desc" placeholder="Descrição" required aria-label="Descrição">
+    <input name="cat" placeholder="Categoria" list="catList" required aria-label="Categoria">
+    <input name="valor" type="number" min="0.01" step="0.01" placeholder="Valor" required aria-label="Valor">
+    <label class="chk"><input name="fixo" type="checkbox"> fixo todo mês</label>
+    <button>Adicionar</button>
+    <datalist id="catList"></datalist>
+  </form>
+
+  <h2>Por categoria</h2>
+  <div class="cats" id="cats"></div>
+
+  <h2>Lançamentos</h2>
+  <table id="lista"></table>
+
+  <footer>
+    <button class="link" id="exportar">Exportar backup</button>
+    <button class="link" id="importar">Importar backup</button>
+    <input type="file" id="arquivo" accept=".json" hidden>
+  </footer>
+</main>
+
+<script>
+const KEY = 'myfinc';
+let dados = JSON.parse(localStorage.getItem(KEY) || '{"salario":0,"gastos":[]}');
+const salvar = () => { localStorage.setItem(KEY, JSON.stringify(dados)); render(); };
+
+const $ = id => document.getElementById(id);
+const brl = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const iso = dt => dt.toLocaleDateString('sv'); // YYYY-MM-DD no fuso local
+const soma = arr => arr.reduce((s, g) => s + g.valor, 0);
+const diasNoMes = mes => new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate();
+const mesAntes = (mes, n) => iso(new Date(+mes.slice(0, 4), +mes.slice(5, 7) - 1 - n, 1)).slice(0, 7);
+// Gasto fixo vale para o mês em que foi lançado e todos os seguintes.
+const doMes = (g, mes) => g.data.slice(0, 7) === mes || (g.fixo && g.data.slice(0, 7) <= mes);
+
+function resumo(d, mes, hoje) {
+  const itens = d.gastos.filter(g => doMes(g, mes));
+  const fixos = soma(itens.filter(g => g.fixo));
+  const variavel = soma(itens.filter(g => !g.fixo));
+  const dias = diasNoMes(mes), mesHoje = hoje.slice(0, 7), dia = +hoje.slice(8);
+  const ritmo = soma(d.gastos.filter(g => !g.fixo && g.data.slice(0, 7) === mesHoje)) / dia * diasNoMes(mesHoje);
+  // Média dos gastos variáveis dos últimos 3 meses que têm lançamentos.
+  const hist = [1, 2, 3].map(n => soma(d.gastos.filter(g => !g.fixo && g.data.slice(0, 7) === mesAntes(mesHoje, n)))).filter(v => v > 0);
+  const media = hist.length ? hist.reduce((a, b) => a + b) / hist.length : null;
+
+  let projVar, base;
+  if (mes < mesHoje) { projVar = variavel; base = 'valor final'; }
+  else if (mes === mesHoje) { projVar = ritmo; base = 'no ritmo atual'; }
+  else { projVar = media ?? ritmo; base = media != null ? `média de ${hist.length} mês(es)` : 'no ritmo atual'; }
+
+  const gasto = fixos + variavel;
+  const restantes = mes === mesHoje ? dias - dia + 1 : mes > mesHoje ? dias : 0;
+  return {
+    itens, fixos, variavel, gasto, base,
+    sobra: d.salario - gasto,
+    previsao: d.salario - fixos - projVar,
+    porDia: restantes ? Math.max(0, d.salario - gasto) / restantes : null,
+  };
+}
+
+function render() {
+  const mes = $('mes').value;
+  const r = resumo(dados, mes, iso(new Date()));
+  const cor = (el, v) => { el.textContent = brl(v); el.className = v < 0 ? 'neg' : 'pos'; };
+
+  $('salario').value = dados.salario || '';
+  $('gasto').textContent = brl(r.gasto);
+  $('gastoInfo').textContent = `fixos ${brl(r.fixos)} · variáveis ${brl(r.variavel)}`;
+  cor($('sobra'), r.sobra);
+  $('porDia').textContent = r.porDia != null ? `pode gastar ${brl(r.porDia)}/dia` : '';
+  cor($('previsao'), r.previsao);
+  $('prevInfo').textContent = r.base;
+  $('barra').style.width = Math.min(100, dados.salario ? r.gasto / dados.salario * 100 : 0) + '%';
+
+  const porCat = {};
+  r.itens.forEach(g => porCat[g.cat] = (porCat[g.cat] || 0) + g.valor);
+  const max = Math.max(...Object.values(porCat), 1);
+  $('cats').innerHTML = '';
+  Object.entries(porCat).sort((a, b) => b[1] - a[1]).forEach(([cat, v]) => {
+    const linha = document.createElement('div');
+    linha.innerHTML = `<span></span><div class="bar"><div style="width:${v / max * 100}%"></div></div><span style="text-align:right">${brl(v)}</span>`;
+    linha.firstChild.textContent = cat;
+    $('cats').append(linha);
+  });
+  if (!r.itens.length) $('cats').textContent = 'Nenhum gasto neste mês.';
+
+  $('lista').innerHTML = '';
+  [...r.itens].sort((a, b) => b.data.localeCompare(a.data)).forEach(g => {
+    const tr = $('lista').insertRow();
+    tr.insertCell().textContent = g.fixo ? 'fixo' : g.data.slice(8) + '/' + g.data.slice(5, 7);
+    const c = tr.insertCell(); c.textContent = g.desc;
+    const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = g.cat; c.append(tag);
+    const v = tr.insertCell(); v.className = 'v'; v.textContent = brl(g.valor);
+    const btn = document.createElement('button');
+    btn.className = 'link'; btn.textContent = '✕'; btn.title = g.fixo ? 'Remover (de todos os meses)' : 'Remover';
+    btn.onclick = () => { if (confirm(`Remover "${g.desc}"?`)) { dados.gastos = dados.gastos.filter(x => x !== g); salvar(); } };
+    tr.insertCell().append(btn);
+  });
+
+  $('catList').innerHTML = '';
+  [...new Set(dados.gastos.map(g => g.cat))].forEach(c => $('catList').append(new Option(c)));
+}
+
+$('mes').value = iso(new Date()).slice(0, 7);
+$('mes').onchange = render;
+$('salario').onchange = e => { dados.salario = +e.target.value || 0; salvar(); };
+$('form').data.value = iso(new Date());
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const f = e.target;
+  dados.gastos.push({ data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor: +f.valor.value, fixo: f.fixo.checked });
+  f.desc.value = f.valor.value = ''; f.fixo.checked = false; f.desc.focus();
+  salvar();
+};
+$('exportar').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' }));
+  a.download = `myfinc-${iso(new Date())}.json`;
+  a.click();
+};
+$('importar').onclick = () => $('arquivo').click();
+$('arquivo').onchange = async e => {
+  try {
+    const novo = JSON.parse(await e.target.files[0].text());
+    if (!Array.isArray(novo.gastos)) throw 0;
+    if (confirm('Substituir os dados atuais pelo backup?')) { dados = novo; salvar(); }
+  } catch { alert('Arquivo inválido.'); }
+  e.target.value = '';
+};
+
+// Auto-checagem da previsão (aparece no console se quebrar).
+{
+  const t = { salario: 3000, gastos: [
+    { data: '2026-11-05', valor: 1000, fixo: true },
+    { data: '2026-12-02', valor: 100, fixo: false },
+  ] };
+  const r = resumo(t, '2026-12', '2026-12-10');
+  console.assert(r.fixos === 1000 && r.variavel === 100 && r.sobra === 1900, 'resumo mês atual', r);
+  console.assert(Math.abs(r.previsao - 1690) < 1e-9, 'previsão no ritmo', r); // 100/10*31 = 310
+  console.assert(resumo(t, '2027-01', '2026-12-10').previsao === r.previsao, 'mês futuro sem histórico usa ritmo');
+  console.assert(resumo(t, '2026-11', '2026-12-10').previsao === 2000, 'mês passado usa valor real');
+}
+
+render();
+</script>
+</body>
+</html>
