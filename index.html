@@ -37,6 +37,7 @@
   table { width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden; }
   td { padding:8px 10px; border-top:1px solid var(--sep); }
   td.v { text-align:right; white-space:nowrap; }
+  td.v small { color:var(--mut); font-size:11px; }
   button.parc { color:var(--txt); padding:2px 4px; text-decoration:underline dotted; }
   .tag { font-size:11px; background:var(--tag-bg); color:var(--tag-txt); border-radius:99px; padding:1px 7px; margin-left:6px; }
   footer { margin-top:24px; display:flex; gap:8px; }
@@ -96,7 +97,7 @@
     <input name="data" type="date" required aria-label="Data">
     <input name="desc" placeholder="Descrição" required aria-label="Descrição">
     <input name="cat" placeholder="Categoria" list="catList" required aria-label="Categoria">
-    <input name="valor" type="number" min="0.01" step="0.01" placeholder="Valor" required aria-label="Valor (da parcela, se parcelado)" title="Se parcelado, o valor de cada parcela">
+    <input name="valor" type="number" min="0.01" step="0.01" placeholder="Valor total" required aria-label="Valor total" title="Valor total da compra; se parcelado, é dividido pelas parcelas">
     <input name="parcelas" type="number" min="1" step="1" value="1" aria-label="Parcelas" title="Quantidade de parcelas (1 = à vista)">
     <label class="chk"><input name="fixo" type="checkbox"> fixo todo mês</label>
     <button>Adicionar</button>
@@ -282,6 +283,11 @@ function render() {
     const c = tr.insertCell(); c.textContent = g.desc;
     const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = g.cat; c.append(tag);
     const v = tr.insertCell(); v.className = 'v'; v.textContent = brl(g.valor);
+    if (parcelado(g)) {
+      const tot = document.createElement('small');
+      tot.textContent = `total ${brl(g.valor * g.parcelas)}`;
+      v.append(document.createElement('br'), tot);
+    }
     const btn = document.createElement('button');
     btn.className = 'link'; btn.textContent = '✕'; btn.title = comprometido(g) ? 'Remover (de todos os meses)' : 'Remover';
     btn.onclick = () => { if (confirm(`Remover "${g.desc}"?`)) { dados.gastos = dados.gastos.filter(x => x !== g); salvar(); } };
@@ -301,7 +307,11 @@ $('form').data.value = iso(new Date());
 $('form').onsubmit = e => {
   e.preventDefault();
   const f = e.target;
-  dados.gastos.push({ data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor: +f.valor.value, fixo: f.fixo.checked, parcelas: Math.max(1, Math.floor(+f.parcelas.value || 1)) });
+  const parcelas = Math.max(1, Math.floor(+f.parcelas.value || 1));
+  // O usuário digita o total; guardamos o valor de cada parcela.
+  // ponytail: arredonda para centavos, a soma das parcelas pode diferir do total em alguns centavos.
+  const valor = Math.round(+f.valor.value / parcelas * 100) / 100;
+  dados.gastos.push({ data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor, fixo: f.fixo.checked, parcelas });
   f.desc.value = f.valor.value = ''; f.parcelas.value = 1; f.fixo.checked = false; f.desc.focus();
   salvar();
 };
