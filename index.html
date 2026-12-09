@@ -4,8 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MyFinc</title>
+<script>
+  // Tema salvo ou o do sistema; aplicado antes de desenhar para não piscar.
+  document.documentElement.dataset.theme = localStorage.getItem('tema') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; --s1:#257de0; --s2:#f47230; }
+  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; --s1:#257de0; --s2:#f47230;
+    --trilho:#e5e7eb; --borda:#d1d5db; --campo:#fff; --sep:#f0f1f3; --tag-bg:#e0e7ff; --tag-txt:#3730a3; --hover:#f0f4ff; color-scheme:light; }
+  :root[data-theme=dark] { --bg:#111418; --card:#1b1f26; --txt:#e6e8eb; --mut:#9aa1ab; --ok:#4ade80; --bad:#f87171; --s1:#338ced; --s2:#e76624;
+    --trilho:#2a303a; --borda:#374151; --campo:#14171c; --sep:#262b33; --tag-bg:#26305a; --tag-txt:#c7d2fe; --hover:#222a3a; color-scheme:dark; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
   main { max-width:860px; margin:auto; padding:20px; }
@@ -16,9 +23,9 @@
   .card small { display:block; color:var(--mut); }
   .card b { font-size:22px; display:block; margin-top:4px; }
   .pos { color:var(--ok); } .neg { color:var(--bad); }
-  .bar { height:10px; background:#e5e7eb; border-radius:99px; overflow:hidden; margin-top:14px; }
+  .bar { height:10px; background:var(--trilho); border-radius:99px; overflow:hidden; margin-top:14px; }
   .bar div { height:100%; background:var(--acc); transition:width .3s; }
-  input, button { font:inherit; padding:8px 10px; border:1px solid #d1d5db; border-radius:8px; background:#fff; }
+  input, button { font:inherit; padding:8px 10px; border:1px solid var(--borda); border-radius:8px; background:var(--campo); color:var(--txt); }
   button { background:var(--acc); color:#fff; border:0; cursor:pointer; }
   button.link { background:none; color:var(--mut); padding:4px 8px; }
   #salario { width:100%; font-size:20px; font-weight:700; margin-top:4px; padding:4px 6px; }
@@ -28,16 +35,16 @@
   .cats div { display:grid; grid-template-columns:120px 1fr 110px; gap:10px; align-items:center; margin:6px 0; }
   .cats .bar { margin:0; }
   table { width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden; }
-  td { padding:8px 10px; border-top:1px solid #f0f1f3; }
+  td { padding:8px 10px; border-top:1px solid var(--sep); }
   td.v { text-align:right; white-space:nowrap; }
-  .tag { font-size:11px; background:#e0e7ff; color:#3730a3; border-radius:99px; padding:1px 7px; margin-left:6px; }
+  .tag { font-size:11px; background:var(--tag-bg); color:var(--tag-txt); border-radius:99px; padding:1px 7px; margin-left:6px; }
   footer { margin-top:24px; display:flex; gap:8px; }
   .leg { display:flex; gap:14px; flex-wrap:wrap; color:var(--mut); font-size:13px; margin-bottom:8px; }
   .leg i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
   .leg i.linha, .graf .sal { height:0; border-top:2px dashed var(--mut); border-radius:0; background:none; }
   .graf { display:flex; height:220px; overflow-x:auto; background:var(--card); border-radius:12px; padding:12px 8px 6px; }
   .graf .col { flex:1 0 34px; display:flex; flex-direction:column; cursor:pointer; padding:0 3px; }
-  .graf .col:hover .pilha, .graf .col.sel .pilha { background:#f0f4ff; }
+  .graf .col:hover .pilha, .graf .col.sel .pilha { background:var(--hover); }
   .graf .pilha { flex:1; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; position:relative; border-radius:4px; }
   .graf .pilha div { border-radius:4px 4px 0 0; } .graf .pilha div + div { border-radius:0; }
   .graf .sal { position:absolute; left:-3px; right:-3px; }
@@ -52,7 +59,7 @@
 <main>
   <header>
     <h1>MyFinc</h1>
-    <span><span id="status" role="status"></span> <input type="month" id="mes" aria-label="Mês"> <button class="link" id="sair" hidden>Sair</button></span>
+    <span><span id="status" role="status"></span> <input type="month" id="mes" aria-label="Mês"> <button class="link" id="tema" aria-label="Alternar modo escuro" title="Alternar modo escuro">◐</button> <button class="link" id="sair" hidden>Sair</button></span>
   </header>
 
   <section id="login">
@@ -313,6 +320,12 @@ $('arquivo').onchange = async e => {
   console.assert(resumo(t, '2027-03', '2026-12-10').fixos === 1000, 'parcelas acabaram');
   console.assert(resumo(t, '2026-11', '2026-12-10').fixos === 1000, 'parcela não volta no tempo');
 }
+
+document.getElementById('tema').onclick = () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('tema', t);
+};
 
 render();
 
