@@ -32,14 +32,28 @@
   td.v { text-align:right; white-space:nowrap; }
   .tag { font-size:11px; background:#e0e7ff; color:#3730a3; border-radius:99px; padding:1px 7px; margin-left:6px; }
   footer { margin-top:24px; display:flex; gap:8px; }
+  #status { color:var(--mut); font-size:13px; }
+  .deslogado #app, body:not(.deslogado) #login { display:none; }
+  #login form { max-width:420px; margin-top:16px; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>MyFinc</h1>
-    <input type="month" id="mes" aria-label="Mês">
+    <span><span id="status" role="status"></span> <input type="month" id="mes" aria-label="Mês"> <button class="link" id="sair" hidden>Sair</button></span>
   </header>
+
+  <section id="login">
+    <p>Entre com seu e-mail para ver seus dados em qualquer aparelho.</p>
+    <form id="loginForm">
+      <input name="email" type="email" placeholder="seu@email.com" required aria-label="E-mail" style="flex:1">
+      <button>Receber link de acesso</button>
+    </form>
+    <p id="loginMsg" role="status"></p>
+  </section>
+
+  <div id="app">
 
   <section class="cards">
     <div class="card"><small>Salário (mensal)</small><input id="salario" type="number" min="0" step="0.01" aria-label="Salário mensal"></div>
@@ -72,12 +86,51 @@
     <button class="link" id="importar">Importar backup</button>
     <input type="file" id="arquivo" accept=".json" hidden>
   </footer>
+  </div>
 </main>
 
-<script>
+<script type="module">
+// Preencha com os dados do seu projeto (Supabase → Project Settings → API).
+// A chave publishable/anon é pública por design: quem protege os dados é o RLS do schema.sql.
+// Vazio = modo local, só neste navegador.
+const SUPABASE_URL = '';
+const SUPABASE_KEY = '';
+
 const KEY = 'myfinc';
 let dados = JSON.parse(localStorage.getItem(KEY) || '{"salario":0,"gastos":[]}');
-const salvar = () => { localStorage.setItem(KEY, JSON.stringify(dados)); render(); };
+let usuario = null;
+const salvar = () => { localStorage.setItem(KEY, JSON.stringify(dados)); render(); enviar(); };
+
+if (SUPABASE_URL) document.body.classList.add('deslogado');
+const sb = SUPABASE_URL
+  ? (await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm')).createClient(SUPABASE_URL, SUPABASE_KEY)
+  : null;
+// jsonb reordena as chaves; compara com chaves ordenadas.
+const canon = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+const status = t => document.getElementById('status').textContent = t;
+
+// ponytail: último a salvar vence; se editar em dois aparelhos ao mesmo tempo, um sobrescreve o outro.
+async function enviar() {
+  if (!usuario) return;
+  status('salvando…');
+  const { error } = await sb.from('financas').upsert({ user_id: usuario.id, dados, atualizado_em: new Date().toISOString() });
+  status(error ? '⚠ não salvou na nuvem' : 'salvo ✓');
+  if (error) console.error(error);
+}
+
+async function carregarNuvem() {
+  status('carregando…');
+  const { data, error } = await sb.from('financas').select('dados').maybeSingle();
+  if (error) { status('⚠ erro ao carregar'); return console.error(error); }
+  const temLocal = dados.salario || dados.gastos.length;
+  const usarLocal = !data || (temLocal && canon(data.dados) !== canon(dados) &&
+    !confirm('Os dados deste aparelho são diferentes dos da nuvem.\n\nOK = usar os da nuvem\nCancelar = enviar os deste aparelho para a nuvem'));
+  if (usarLocal) return temLocal ? salvar() : status('');
+  dados = data.dados;
+  localStorage.setItem(KEY, JSON.stringify(dados));
+  render();
+  status('salvo ✓');
+}
 
 const $ = id => document.getElementById(id);
 const brl = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -209,6 +262,24 @@ $('arquivo').onchange = async e => {
 }
 
 render();
+
+if (sb) {
+  document.getElementById('loginForm').onsubmit = async e => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithOtp({ email: e.target.email.value, options: { emailRedirectTo: location.origin + location.pathname } });
+    document.getElementById('loginMsg').textContent = error ? 'Erro: ' + error.message : 'Link enviado! Abra o e-mail e clique no link.';
+  };
+  document.getElementById('sair').onclick = async () => {
+    await sb.auth.signOut();
+    localStorage.removeItem(KEY); // não deixa os dados no aparelho depois de sair
+    location.reload();
+  };
+  const { data: { session } } = await sb.auth.getSession(); // também lê o token do link do e-mail
+  usuario = session?.user ?? null;
+  document.body.classList.toggle('deslogado', !usuario);
+  document.getElementById('sair').hidden = !usuario;
+  if (usuario) await carregarNuvem();
+}
 </script>
 </body>
 </html>
