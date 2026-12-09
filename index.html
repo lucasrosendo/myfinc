@@ -23,7 +23,7 @@
   button.link { background:none; color:var(--mut); padding:4px 8px; }
   #salario { width:100%; font-size:20px; font-weight:700; margin-top:4px; padding:4px 6px; }
   form { display:flex; gap:8px; flex-wrap:wrap; background:var(--card); padding:12px; border-radius:12px; }
-  form input[name=desc] { flex:2 1 160px; } form input[name=cat] { flex:1 1 120px; } form input[name=valor] { width:120px; }
+  form input[name=desc] { flex:2 1 160px; } form input[name=cat] { flex:1 1 120px; } form input[name=valor] { width:120px; } form input[name=parcelas] { width:90px; }
   label.chk { display:flex; align-items:center; gap:4px; color:var(--mut); }
   .cats div { display:grid; grid-template-columns:120px 1fr 110px; gap:10px; align-items:center; margin:6px 0; }
   .cats .bar { margin:0; }
@@ -54,7 +54,8 @@
     <input name="data" type="date" required aria-label="Data">
     <input name="desc" placeholder="Descrição" required aria-label="Descrição">
     <input name="cat" placeholder="Categoria" list="catList" required aria-label="Categoria">
-    <input name="valor" type="number" min="0.01" step="0.01" placeholder="Valor" required aria-label="Valor">
+    <input name="valor" type="number" min="0.01" step="0.01" placeholder="Valor" required aria-label="Valor (da parcela, se parcelado)" title="Se parcelado, o valor de cada parcela">
+    <input name="parcelas" type="number" min="1" step="1" value="1" aria-label="Parcelas" title="Quantidade de parcelas (1 = à vista)">
     <label class="chk"><input name="fixo" type="checkbox"> fixo todo mês</label>
     <button>Adicionar</button>
     <datalist id="catList"></datalist>
@@ -84,17 +85,24 @@ const iso = dt => dt.toLocaleDateString('sv'); // YYYY-MM-DD no fuso local
 const soma = arr => arr.reduce((s, g) => s + g.valor, 0);
 const diasNoMes = mes => new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate();
 const mesAntes = (mes, n) => iso(new Date(+mes.slice(0, 4), +mes.slice(5, 7) - 1 - n, 1)).slice(0, 7);
-// Gasto fixo vale para o mês em que foi lançado e todos os seguintes.
-const doMes = (g, mes) => g.data.slice(0, 7) === mes || (g.fixo && g.data.slice(0, 7) <= mes);
+const difMeses = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + +b.slice(5, 7) - +a.slice(5, 7);
+const parcelado = g => g.parcelas > 1;
+// Fixos e parcelas já são conhecidos: entram na previsão pelo valor exato, não pelo ritmo.
+const comprometido = g => g.fixo || parcelado(g);
+// Parcelado: vale do mês da compra até a última parcela. Fixo: do mês lançado em diante.
+const doMes = (g, mes) => {
+  const d = difMeses(g.data.slice(0, 7), mes);
+  return parcelado(g) ? d >= 0 && d < g.parcelas : d === 0 || (g.fixo && d > 0);
+};
 
 function resumo(d, mes, hoje) {
   const itens = d.gastos.filter(g => doMes(g, mes));
-  const fixos = soma(itens.filter(g => g.fixo));
-  const variavel = soma(itens.filter(g => !g.fixo));
+  const fixos = soma(itens.filter(comprometido));
+  const variavel = soma(itens.filter(g => !comprometido(g)));
   const dias = diasNoMes(mes), mesHoje = hoje.slice(0, 7), dia = +hoje.slice(8);
-  const ritmo = soma(d.gastos.filter(g => !g.fixo && g.data.slice(0, 7) === mesHoje)) / dia * diasNoMes(mesHoje);
+  const ritmo = soma(d.gastos.filter(g => !comprometido(g) && g.data.slice(0, 7) === mesHoje)) / dia * diasNoMes(mesHoje);
   // Média dos gastos variáveis dos últimos 3 meses que têm lançamentos.
-  const hist = [1, 2, 3].map(n => soma(d.gastos.filter(g => !g.fixo && g.data.slice(0, 7) === mesAntes(mesHoje, n)))).filter(v => v > 0);
+  const hist = [1, 2, 3].map(n => soma(d.gastos.filter(g => !comprometido(g) && g.data.slice(0, 7) === mesAntes(mesHoje, n)))).filter(v => v > 0);
   const media = hist.length ? hist.reduce((a, b) => a + b) / hist.length : null;
 
   let projVar, base;
@@ -119,7 +127,7 @@ function render() {
 
   $('salario').value = dados.salario || '';
   $('gasto').textContent = brl(r.gasto);
-  $('gastoInfo').textContent = `fixos ${brl(r.fixos)} · variáveis ${brl(r.variavel)}`;
+  $('gastoInfo').textContent = `fixos/parcelas ${brl(r.fixos)} · variáveis ${brl(r.variavel)}`;
   cor($('sobra'), r.sobra);
   $('porDia').textContent = r.porDia != null ? `pode gastar ${brl(r.porDia)}/dia` : '';
   cor($('previsao'), r.previsao);
@@ -141,12 +149,12 @@ function render() {
   $('lista').innerHTML = '';
   [...r.itens].sort((a, b) => b.data.localeCompare(a.data)).forEach(g => {
     const tr = $('lista').insertRow();
-    tr.insertCell().textContent = g.fixo ? 'fixo' : g.data.slice(8) + '/' + g.data.slice(5, 7);
+    tr.insertCell().textContent = parcelado(g) ? `${difMeses(g.data.slice(0, 7), mes) + 1}/${g.parcelas}` : g.fixo ? 'fixo' : g.data.slice(8) + '/' + g.data.slice(5, 7);
     const c = tr.insertCell(); c.textContent = g.desc;
     const tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = g.cat; c.append(tag);
     const v = tr.insertCell(); v.className = 'v'; v.textContent = brl(g.valor);
     const btn = document.createElement('button');
-    btn.className = 'link'; btn.textContent = '✕'; btn.title = g.fixo ? 'Remover (de todos os meses)' : 'Remover';
+    btn.className = 'link'; btn.textContent = '✕'; btn.title = comprometido(g) ? 'Remover (de todos os meses)' : 'Remover';
     btn.onclick = () => { if (confirm(`Remover "${g.desc}"?`)) { dados.gastos = dados.gastos.filter(x => x !== g); salvar(); } };
     tr.insertCell().append(btn);
   });
@@ -162,8 +170,8 @@ $('form').data.value = iso(new Date());
 $('form').onsubmit = e => {
   e.preventDefault();
   const f = e.target;
-  dados.gastos.push({ data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor: +f.valor.value, fixo: f.fixo.checked });
-  f.desc.value = f.valor.value = ''; f.fixo.checked = false; f.desc.focus();
+  dados.gastos.push({ data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor: +f.valor.value, fixo: f.fixo.checked, parcelas: Math.max(1, Math.floor(+f.parcelas.value || 1)) });
+  f.desc.value = f.valor.value = ''; f.parcelas.value = 1; f.fixo.checked = false; f.desc.focus();
   salvar();
 };
 $('exportar').onclick = () => {
@@ -193,6 +201,11 @@ $('arquivo').onchange = async e => {
   console.assert(Math.abs(r.previsao - 1690) < 1e-9, 'previsão no ritmo', r); // 100/10*31 = 310
   console.assert(resumo(t, '2027-01', '2026-12-10').previsao === r.previsao, 'mês futuro sem histórico usa ritmo');
   console.assert(resumo(t, '2026-11', '2026-12-10').previsao === 2000, 'mês passado usa valor real');
+  t.gastos.push({ data: '2026-12-15', valor: 200, parcelas: 3 }); // dez, jan, fev
+  console.assert(resumo(t, '2026-12', '2026-12-10').previsao === 1490, 'parcela entra como comprometido');
+  console.assert(resumo(t, '2027-02', '2026-12-10').fixos === 1200, 'última parcela');
+  console.assert(resumo(t, '2027-03', '2026-12-10').fixos === 1000, 'parcelas acabaram');
+  console.assert(resumo(t, '2026-11', '2026-12-10').fixos === 1000, 'parcela não volta no tempo');
 }
 
 render();
