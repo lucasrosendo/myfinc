@@ -9,9 +9,9 @@
   document.documentElement.dataset.theme = localStorage.getItem('tema') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
 </script>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; --s1:#257de0; --s2:#f47230;
+  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; --s1:#257de0; --s2:#f47230; --s3:#00b894;
     --trilho:#e5e7eb; --borda:#d1d5db; --campo:#fff; --sep:#f0f1f3; --tag-bg:#e0e7ff; --tag-txt:#3730a3; --hover:#f0f4ff; color-scheme:light; }
-  :root[data-theme=dark] { --bg:#111418; --card:#1b1f26; --txt:#e6e8eb; --mut:#9aa1ab; --ok:#4ade80; --bad:#f87171; --s1:#338ced; --s2:#e76624;
+  :root[data-theme=dark] { --bg:#111418; --card:#1b1f26; --txt:#e6e8eb; --mut:#9aa1ab; --ok:#4ade80; --bad:#f87171; --s1:#338ced; --s2:#e76624; --s3:#00a888;
     --trilho:#2a303a; --borda:#374151; --campo:#14171c; --sep:#262b33; --tag-bg:#26305a; --tag-txt:#c7d2fe; --hover:#222a3a; color-scheme:dark; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
@@ -84,7 +84,8 @@
 
   <h2>Próximos meses</h2>
   <div class="leg">
-    <span><i style="background:var(--s1)"></i>Fixos e parcelas</span>
+    <span><i style="background:var(--s1)"></i>Fixos</span>
+    <span><i style="background:var(--s3)"></i>Parcelas</span>
     <span><i style="background:var(--s2)"></i>Variáveis (previsto)</span>
     <span><i class="linha"></i>Salário</span>
   </div>
@@ -195,7 +196,7 @@ function resumo(d, mes, hoje) {
   const gasto = fixos + variavel;
   const restantes = mes === mesHoje ? dias - dia + 1 : mes > mesHoje ? dias : 0;
   return {
-    itens, fixos, variavel, gasto, base, projVar,
+    itens, fixos, variavel, gasto, base, projVar, parcelas: soma(itens.filter(parcelado)),
     sobra: d.salario - gasto,
     previsao: d.salario - fixos - projVar,
     porDia: restantes ? Math.max(0, d.salario - gasto) / restantes : null,
@@ -220,11 +221,12 @@ function grafico(mesSel) {
     const col = document.createElement('div');
     col.className = 'col' + (m === mesSel ? ' sel' : '');
     col.setAttribute('role', 'listitem');
-    col.title = `${nome}\nFixos e parcelas: ${brl(r.fixos)}\nVariáveis (previsto): ${brl(r.projVar)}\nTotal: ${brl(total)}\nSobra prevista: ${brl(r.previsao)}`;
+    col.title = `${nome}\nFixos: ${brl(r.fixos - r.parcelas)}\nParcelas: ${brl(r.parcelas)}\nVariáveis (previsto): ${brl(r.projVar)}\nTotal: ${brl(total)}\nSobra prevista: ${brl(r.previsao)}`;
     col.setAttribute('aria-label', col.title.replaceAll('\n', ', '));
     col.innerHTML = `<div class="pilha">
         <div style="height:${pct(r.projVar)};background:var(--s2)"></div>
-        <div style="height:${pct(r.fixos)};background:var(--s1)"></div>
+        <div style="height:${pct(r.parcelas)};background:var(--s3)"></div>
+        <div style="height:${pct(r.fixos - r.parcelas)};background:var(--s1)"></div>
         ${dados.salario ? `<span class="sal" style="bottom:${pct(dados.salario)}"></span>` : ''}
       </div><small class="${estoura ? 'neg' : ''}">${estoura ? '⚠ ' : ''}${nome}</small>`;
     col.onclick = () => { $('mes').value = m; render(); };
@@ -239,7 +241,7 @@ function render() {
 
   $('salario').value = dados.salario || '';
   $('gasto').textContent = brl(r.gasto);
-  $('gastoInfo').textContent = `fixos/parcelas ${brl(r.fixos)} · variáveis ${brl(r.variavel)}`;
+  $('gastoInfo').textContent = `fixos ${brl(r.fixos - r.parcelas)} · parcelas ${brl(r.parcelas)} · variáveis ${brl(r.variavel)}`;
   cor($('sobra'), r.sobra);
   $('porDia').textContent = r.porDia != null ? `pode gastar ${brl(r.porDia)}/dia` : '';
   cor($('previsao'), r.previsao);
