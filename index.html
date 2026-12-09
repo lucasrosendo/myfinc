@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MyFinc</title>
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; }
+  :root { --bg:#f6f7f9; --card:#fff; --txt:#1d2330; --mut:#6b7280; --ok:#15803d; --bad:#b91c1c; --acc:#2563eb; --s1:#257de0; --s2:#f47230; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--txt); }
   main { max-width:860px; margin:auto; padding:20px; }
@@ -32,6 +32,17 @@
   td.v { text-align:right; white-space:nowrap; }
   .tag { font-size:11px; background:#e0e7ff; color:#3730a3; border-radius:99px; padding:1px 7px; margin-left:6px; }
   footer { margin-top:24px; display:flex; gap:8px; }
+  .leg { display:flex; gap:14px; flex-wrap:wrap; color:var(--mut); font-size:13px; margin-bottom:8px; }
+  .leg i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:-1px; }
+  .leg i.linha, .graf .sal { height:0; border-top:2px dashed var(--mut); border-radius:0; background:none; }
+  .graf { display:flex; height:220px; overflow-x:auto; background:var(--card); border-radius:12px; padding:12px 8px 6px; }
+  .graf .col { flex:1 0 34px; display:flex; flex-direction:column; cursor:pointer; padding:0 3px; }
+  .graf .col:hover .pilha, .graf .col.sel .pilha { background:#f0f4ff; }
+  .graf .pilha { flex:1; display:flex; flex-direction:column; justify-content:flex-end; gap:2px; position:relative; border-radius:4px; }
+  .graf .pilha div { border-radius:4px 4px 0 0; } .graf .pilha div + div { border-radius:0; }
+  .graf .sal { position:absolute; left:-3px; right:-3px; }
+  .graf small { text-align:center; font-size:11px; color:var(--mut); margin-top:4px; white-space:nowrap; }
+  .graf small.neg { color:var(--bad); font-weight:600; }
   #status { color:var(--mut); font-size:13px; }
   .deslogado #app, body:not(.deslogado) #login { display:none; }
   #login form { max-width:420px; margin-top:16px; }
@@ -62,6 +73,14 @@
     <div class="card"><small>Previsão fim do mês</small><b id="previsao"></b><small id="prevInfo"></small></div>
   </section>
   <div class="bar" title="Quanto do salário já foi gasto"><div id="barra"></div></div>
+
+  <h2>Próximos meses</h2>
+  <div class="leg">
+    <span><i style="background:var(--s1)"></i>Fixos e parcelas</span>
+    <span><i style="background:var(--s2)"></i>Variáveis (previsto)</span>
+    <span><i class="linha"></i>Salário</span>
+  </div>
+  <div class="graf" id="graf" role="list" aria-label="Gasto previsto por mês"></div>
 
   <h2>Novo gasto</h2>
   <form id="form">
@@ -168,11 +187,41 @@ function resumo(d, mes, hoje) {
   const gasto = fixos + variavel;
   const restantes = mes === mesHoje ? dias - dia + 1 : mes > mesHoje ? dias : 0;
   return {
-    itens, fixos, variavel, gasto, base,
+    itens, fixos, variavel, gasto, base, projVar,
     sobra: d.salario - gasto,
     previsao: d.salario - fixos - projVar,
     porDia: restantes ? Math.max(0, d.salario - gasto) / restantes : null,
   };
+}
+
+// Do mês atual até a última parcela (no mínimo 6 meses).
+function grafico(mesSel) {
+  const hoje = iso(new Date()), mesHoje = hoje.slice(0, 7);
+  const fim = dados.gastos.filter(parcelado)
+    .map(g => mesAntes(g.data.slice(0, 7), 1 - g.parcelas))
+    .reduce((a, b) => (b > a ? b : a), mesAntes(mesHoje, -5));
+  const meses = [];
+  for (let m = mesHoje; m <= fim; m = mesAntes(m, -1)) meses.push([m, resumo(dados, m, hoje)]);
+  const topo = Math.max(dados.salario, ...meses.map(([, r]) => r.fixos + r.projVar), 1) * 1.05;
+  const pct = v => (v / topo * 100) + '%';
+
+  $('graf').innerHTML = '';
+  meses.forEach(([m, r]) => {
+    const total = r.fixos + r.projVar, estoura = dados.salario && total > dados.salario;
+    const nome = new Date(+m.slice(0, 4), +m.slice(5) - 1).toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '') + '/' + m.slice(2, 4);
+    const col = document.createElement('div');
+    col.className = 'col' + (m === mesSel ? ' sel' : '');
+    col.setAttribute('role', 'listitem');
+    col.title = `${nome}\nFixos e parcelas: ${brl(r.fixos)}\nVariáveis (previsto): ${brl(r.projVar)}\nTotal: ${brl(total)}\nSobra prevista: ${brl(r.previsao)}`;
+    col.setAttribute('aria-label', col.title.replaceAll('\n', ', '));
+    col.innerHTML = `<div class="pilha">
+        <div style="height:${pct(r.projVar)};background:var(--s2)"></div>
+        <div style="height:${pct(r.fixos)};background:var(--s1)"></div>
+        ${dados.salario ? `<span class="sal" style="bottom:${pct(dados.salario)}"></span>` : ''}
+      </div><small class="${estoura ? 'neg' : ''}">${estoura ? '⚠ ' : ''}${nome}</small>`;
+    col.onclick = () => { $('mes').value = m; render(); };
+    $('graf').append(col);
+  });
 }
 
 function render() {
@@ -213,6 +262,8 @@ function render() {
     btn.onclick = () => { if (confirm(`Remover "${g.desc}"?`)) { dados.gastos = dados.gastos.filter(x => x !== g); salvar(); } };
     tr.insertCell().append(btn);
   });
+
+  grafico(mes);
 
   $('catList').innerHTML = '';
   [...new Set(dados.gastos.map(g => g.cat))].forEach(c => $('catList').append(new Option(c)));
