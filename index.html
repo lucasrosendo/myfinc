@@ -37,6 +37,9 @@
   table { width:100%; border-collapse:collapse; background:var(--card); border-radius:12px; overflow:hidden; }
   td { padding:8px 10px; border-top:1px solid var(--sep); }
   td.v { text-align:right; white-space:nowrap; }
+  .abas { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .aba { background:var(--card); color:var(--mut); border:1px solid var(--borda); }
+  .aba[aria-selected=true] { background:var(--acc); color:#fff; border-color:var(--acc); }
   td.v small { color:var(--mut); font-size:11px; }
   button.parc { color:var(--txt); padding:2px 4px; text-decoration:underline dotted; }
   .tag { font-size:11px; background:var(--tag-bg); color:var(--tag-txt); border-radius:99px; padding:1px 7px; margin-left:6px; }
@@ -108,7 +111,8 @@
   <div class="cats" id="cats"></div>
 
   <h2>Lançamentos</h2>
-  <table id="lista"></table>
+  <div class="abas" id="abas" role="tablist" aria-label="Tipo de lançamento"></div>
+  <table id="lista" role="tabpanel"></table>
 
   <footer>
     <button class="link" id="exportar">Exportar backup</button>
@@ -173,6 +177,9 @@ const difMeses = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + +b.slice(5, 
 const parcelado = g => g.parcelas > 1;
 // Fixos e parcelas já são conhecidos: entram na previsão pelo valor exato, não pelo ritmo.
 const comprometido = g => g.fixo || parcelado(g);
+const tipo = g => parcelado(g) ? 'parcelas' : g.fixo ? 'fixos' : 'variaveis';
+const ABAS = [['variaveis', 'Variáveis'], ['fixos', 'Fixos'], ['parcelas', 'Parcelas']];
+let aba = 'variaveis';
 // Parcelado: vale do mês da compra até a última parcela. Fixo: do mês lançado em diante.
 const doMes = (g, mes) => {
   const d = difMeses(g.data.slice(0, 7), mes);
@@ -261,8 +268,19 @@ function render() {
   });
   if (!r.itens.length) $('cats').textContent = 'Nenhum gasto neste mês.';
 
+  $('abas').innerHTML = '';
+  ABAS.forEach(([id, nome]) => {
+    const b = document.createElement('button');
+    b.className = 'aba'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', id === aba);
+    b.textContent = `${nome} · ${brl(soma(r.itens.filter(g => tipo(g) === id)))}`;
+    b.onclick = () => { aba = id; render(); };
+    $('abas').append(b);
+  });
+
   $('lista').innerHTML = '';
-  [...r.itens].sort((a, b) => b.data.localeCompare(a.data)).forEach(g => {
+  const daAba = r.itens.filter(g => tipo(g) === aba);
+  if (!daAba.length) $('lista').insertRow().insertCell().textContent = 'Nada aqui neste mês.';
+  daAba.sort((a, b) => b.data.localeCompare(a.data)).forEach(g => {
     const tr = $('lista').insertRow();
     const quando = tr.insertCell();
     if (parcelado(g)) {
@@ -311,7 +329,9 @@ $('form').onsubmit = e => {
   // O usuário digita o total; guardamos o valor de cada parcela.
   // ponytail: arredonda para centavos, a soma das parcelas pode diferir do total em alguns centavos.
   const valor = Math.round(+f.valor.value / parcelas * 100) / 100;
-  dados.gastos.push({ data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor, fixo: f.fixo.checked, parcelas });
+  const novo = { data: f.data.value, desc: f.desc.value.trim(), cat: f.cat.value.trim(), valor, fixo: f.fixo.checked, parcelas };
+  dados.gastos.push(novo);
+  aba = tipo(novo);
   f.desc.value = f.valor.value = ''; f.parcelas.value = 1; f.fixo.checked = false; f.desc.focus();
   salvar();
 };
